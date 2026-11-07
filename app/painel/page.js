@@ -71,9 +71,12 @@ export default function PainelTV() {
   // fase 60: vários lançamentos seguidos viram UMA atualização só (espera 15 s)
   useEffect(() => {
     let espera = null;
+    // fase 63: escuta o aviso público "novo_lancamento" (já enviado pelo banco
+    // a cada lançamento) em vez de acompanhar a tabela lancamentos inteira —
+    // bem mais leve para o Supabase. Alterações/exclusões entram no reforço de 10 min.
     const canal = supabase
-      .channel("painel-tv-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "lancamentos" }, () => {
+      .channel("celebracoes")
+      .on("broadcast", { event: "novo_lancamento" }, () => {
         if (espera) return;
         espera = setTimeout(() => {
           espera = null;

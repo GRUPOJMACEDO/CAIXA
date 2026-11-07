@@ -1,14 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
-import { PartyPopper, Sparkles, Megaphone, Check, Copy } from "lucide-react";
+import { PartyPopper, Sparkles, Check, Copy } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { useSessao } from "../lib/SessaoContext";
 import { configurarCelebracoes, limparCelebracoes } from "../lib/canalCelebracoes";
 
 let proximoIdBalao = 1;
 const DURACAO_BALAO_MS = 10000;
-let proximoIdReacao = 1;
-const DURACAO_REACAO_MS = 6000;
 
 function formatarMoeda(v) {
   return Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 });
@@ -46,27 +44,15 @@ function tocarBip() {
  * Balões de notificação ao vivo (Supabase Realtime):
  *   - novo lançamento → broadcast público (todo mundo vê, independente
  *     de unidade) com só o resumo — some sozinho em 5s
- *   - aviso do administrador → balão que só fecha no clique
+ *   - duplicidade detectada → balão que só fecha no clique
+ *   (fase 63: reações e "aviso do administrador" foram removidos)
  */
 export default function BalaoNotificacoes() {
   const { usuario } = useSessao();
   const [baloes, setBaloes] = useState([]);
-  const [reacoes, setReacoes] = useState([]);
 
   function removerBalao(id) {
     setBaloes((atual) => atual.filter((b) => b.id !== id));
-  }
-
-  function removerReacao(id) {
-    setReacoes((atual) => atual.filter((r) => r.id !== id));
-  }
-
-  function aoReacao({ payload }) {
-    const id = proximoIdReacao++;
-    // deslocamento horizontal aleatório pra não empilhar tudo no mesmo ponto
-    const offsetX = Math.round((Math.random() - 0.5) * 260);
-    setReacoes((atual) => [...atual, { id, emoji: payload.emoji, login: payload.login, offsetX }]);
-    setTimeout(() => removerReacao(id), DURACAO_REACAO_MS);
   }
 
   function aoNovoLancamento({ payload }) {
@@ -77,13 +63,6 @@ export default function BalaoNotificacoes() {
     ]);
     tocarBip();
     setTimeout(() => removerBalao(id), DURACAO_BALAO_MS);
-  }
-
-  function aoNovoAviso(payload) {
-    const a = payload.new;
-    const id = proximoIdBalao++;
-    setBaloes((atual) => [...atual, { id, tipo: "aviso", texto: a.texto }]);
-    tocarBip();
   }
 
   function aoNovaDuplicidade(payload) {
@@ -105,8 +84,7 @@ export default function BalaoNotificacoes() {
     configurarCelebracoes((canal) => {
       canal
         .on("broadcast", { event: "novo_lancamento" }, aoNovoLancamento)
-        .on("broadcast", { event: "reacao" }, aoReacao)
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "avisos_admin" }, aoNovoAviso)
+        // fase 63: reações e "aviso do administrador" removidos (performance)
         .on(
           "postgres_changes",
           { event: "INSERT", schema: "public", table: "notificacoes_duplicidade", filter: `usuario_id=eq.${usuario.id}` },
@@ -120,20 +98,6 @@ export default function BalaoNotificacoes() {
 
   return (
     <>
-    <div className="fixed inset-x-0 bottom-0 z-[210] pointer-events-none overflow-hidden" style={{ height: "100vh" }}>
-      {reacoes.map((r) => (
-        <div
-          key={r.id}
-          className="reacao-flutuante absolute bottom-8 left-1/2 flex flex-col items-center"
-          style={{ marginLeft: r.offsetX }}
-        >
-          <span className="text-5xl drop-shadow-lg">{r.emoji}</span>
-          <span className="mt-1 text-[11px] font-semibold text-ink bg-white/90 rounded-full px-2 py-0.5 shadow whitespace-nowrap">
-            @{r.login}
-          </span>
-        </div>
-      ))}
-    </div>
     <div className="fixed bottom-5 right-5 z-[200] flex flex-col-reverse gap-2.5 items-end pointer-events-none max-w-[90vw]">
       {baloes.map((b) => (
         <div key={b.id} className="balao-notificacao pointer-events-auto">
@@ -157,23 +121,6 @@ export default function BalaoNotificacoes() {
                 </p>
                 <p className="font-mono-num text-base font-bold mt-0.5">R$ {formatarMoeda(b.valor)}</p>
               </div>
-            </div>
-          ) : b.tipo === "aviso" ? (
-            <div className="flex items-start gap-3 rounded-2xl px-4 py-3 shadow-2xl border border-line bg-white w-80">
-              <div className="w-9 h-9 rounded-full bg-gold-soft flex items-center justify-center shrink-0 text-gold-strong">
-                <Megaphone size={16} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] uppercase tracking-wide text-muted font-semibold mb-0.5">Aviso do administrador</p>
-                <p className="text-sm text-ink break-words">{b.texto}</p>
-              </div>
-              <button
-                onClick={() => removerBalao(b.id)}
-                title="Marcar como lido e fechar"
-                className="shrink-0 w-7 h-7 rounded-full bg-teal-soft text-teal flex items-center justify-center hover:bg-teal hover:text-white transition"
-              >
-                <Check size={14} />
-              </button>
             </div>
           ) : (
             <div className="flex items-start gap-3 rounded-2xl px-4 py-3 shadow-2xl border border-line bg-white w-80">

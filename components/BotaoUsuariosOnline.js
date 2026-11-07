@@ -4,8 +4,8 @@ import { Users, X } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { useSessao } from "../lib/SessaoContext";
 
-const JANELA_ONLINE_MS = 3 * 60 * 1000; // considera "online" quem deu sinal nos últimos 3 min
-const INTERVALO_VERIFICACAO_MS = 90000; // era 20s — reduz consumo de egress
+const JANELA_ONLINE_MS = 12 * 60 * 1000; // considera "online" quem deu sinal nos últimos 12 min (fase 63)
+const INTERVALO_VERIFICACAO_MS = 5 * 60 * 1000; // 5 min (fase 63; era 90 s) — ao abrir a lista, atualiza na hora
 
 function BolinhaOnline({ size = 10 }) {
   return (
@@ -45,7 +45,10 @@ export default function BotaoUsuariosOnline() {
   useEffect(() => {
     enviarSinal();
     verificarOnline().finally(() => setCarregandoInicial(false));
-    const intervaloSinal = setInterval(enviarSinal, 60000); // era 40s — reduz consumo de egress
+    const intervaloSinal = setInterval(() => {
+      if (document.visibilityState === "hidden") return; // aba escondida não conta como online
+      enviarSinal();
+    }, 5 * 60 * 1000); // 5 min (fase 63; era 1 min)
     const intervaloVerifica = setInterval(() => {
       if (document.visibilityState === "hidden") return; // aba escondida: não consulta
       verificarOnline();
@@ -67,8 +70,11 @@ export default function BotaoUsuariosOnline() {
   return (
     <div className="relative" ref={containerRef}>
       <button
-        onClick={() => setAberto((v) => !v)}
-        title="Usuários online agora"
+        onClick={() => {
+          if (!aberto) verificarOnline(); // abriu a lista: busca a versão mais nova
+          setAberto((v) => !v);
+        }}
+        title="Usuários online (atualiza a cada 5 min ou ao abrir)"
         className="relative text-muted hover:text-gold transition"
       >
         <Users size={19} />

@@ -53,6 +53,12 @@ function FormularioLancamento() {
   });
   const [data, setData] = useState(hoje());
   const [numeroOsDigitado, setNumeroOsDigitado] = useState("");
+  // fase 63: espera a pessoa parar de digitar (0,5 s) antes de consultar o banco
+  const [osParaConsulta, setOsParaConsulta] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setOsParaConsulta(numeroOsDigitado), 500);
+    return () => clearTimeout(t);
+  }, [numeroOsDigitado]);
   const [erroOs, setErroOs] = useState(null);
   const [categoriaId, setCategoriaId] = useState("");
   const [modeloId, setModeloId] = useState("");
@@ -166,7 +172,7 @@ function FormularioLancamento() {
   // porque ele normalmente só é escolhido depois do campo Nº OS.
   useEffect(() => {
     async function verificarSaldoOs() {
-      const resultado = normalizarNumeroOS(numeroOsDigitado);
+      const resultado = normalizarNumeroOS(osParaConsulta);
       if (!resultado.valido || !unidadeId || !tipoServicoId) {
         setSaldoRestante(null);
         setOrcamentoTravado(false);
@@ -198,7 +204,7 @@ function FormularioLancamento() {
       }
     }
     verificarSaldoOs();
-  }, [numeroOsDigitado, unidadeId, tipoServicoId, linhaOperacao]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [osParaConsulta, unidadeId, tipoServicoId, linhaOperacao]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // verifica se essa OS já tem pendência aberta no Contas a Receber sob um
   // Tipo de Serviço DIFERENTE do que está sendo digitado agora — roda
@@ -207,7 +213,7 @@ function FormularioLancamento() {
   // diferente do lançamento original e a pendência antiga ficar esquecida.
   useEffect(() => {
     async function verificarPendenciaOutroTipo() {
-      const resultado = normalizarNumeroOS(numeroOsDigitado);
+      const resultado = normalizarNumeroOS(osParaConsulta);
       if (!resultado.valido || !unidadeId) {
         setPendenciasOutroTipo([]);
         return;
@@ -221,7 +227,7 @@ function FormularioLancamento() {
       setPendenciasOutroTipo((data || []).filter((p) => p.tipo_servico_id !== tipoServicoId));
     }
     verificarPendenciaOutroTipo();
-  }, [numeroOsDigitado, unidadeId, tipoServicoId, linhaOperacao]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [osParaConsulta, unidadeId, tipoServicoId, linhaOperacao]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function executarSalvar() {
     setMensagem(null);
