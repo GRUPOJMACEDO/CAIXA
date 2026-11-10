@@ -5,6 +5,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 import AppShell from "../../components/AppShell";
 import { supabase, buscarTudo } from "../../lib/supabaseClient";
 import { useSessao } from "../../lib/SessaoContext";
+import { montarSeries, somarSerie, rotuloFiltroLinha } from "../../lib/seriesAcompanhamento";
 import { formatarCompacto, formatarMoedaSemSimbolo } from "../../lib/formato";
 
 const PALETA = ["#B8862E", "#2E6DA8", "#3F8A5C", "#9C5A34", "#7C818C", "#9B7BC9", "#D97AA0", "#0E5A56"];
@@ -22,7 +23,7 @@ function rotuloSemana(d) {
 }
 
 function Conteudo() {
-  const { unidades } = useSessao();
+  const { unidades, linhaFiltro, detalharLinha } = useSessao();
   const [selecionadas, setSelecionadas] = useState([]);
   const [semanas, setSemanas] = useState(15);
   const [lancamentos, setLancamentos] = useState([]);
@@ -38,15 +39,17 @@ function Conteudo() {
     desde.setDate(desde.getDate() - semanas * 7);
     // fase 60: o banco já devolve a soma por unidade + dia
     buscarTudo(() =>
-      supabase.rpc("valor_pago_por_dia", { unidade_ids: selecionadas, data_inicio: desde.toISOString().slice(0, 10) })
+      supabase.rpc("valor_pago_por_dia", { unidade_ids: selecionadas, data_inicio: desde.toISOString().slice(0, 10), linha_param: linhaFiltro || null })
     )
       .then((data) => setLancamentos(data))
       .finally(() => setCarregando(false));
-  }, [selecionadas, semanas]);
+  }, [selecionadas, semanas, linhaFiltro]);
 
   function alternarUnidade(id) {
     setSelecionadas((atual) => (atual.includes(id) ? atual.filter((u) => u !== id) : [...atual, id]));
   }
+
+  const series = useMemo(() => montarSeries(selecionadas, unidades, !linhaFiltro && detalharLinha), [selecionadas, unidades, linhaFiltro, detalharLinha]);
 
   const dadosGrafico = useMemo(() => {
     const semanasOrdenadas = [];
@@ -61,23 +64,19 @@ function Conteudo() {
       const fimSemana = new Date(inicioSemana);
       fimSemana.setDate(fimSemana.getDate() + 7);
       const linha = { semana: rotuloSemana(inicioSemana) };
-      selecionadas.forEach((unidadeId) => {
-        const unidade = unidades.find((u) => u.id === unidadeId);
-        const total = lancamentos
-          .filter((l) => l.unidade_id === unidadeId && new Date(l.data) >= inicioSemana && new Date(l.data) < fimSemana)
-          .reduce((s, l) => s + Number(l.valor_pago), 0);
-        linha[unidade?.nome || unidadeId] = total;
+      series.forEach((s) => {
+        linha[s.nome] = somarSerie(lancamentos, s, (l) => new Date(l.data) >= inicioSemana && new Date(l.data) < fimSemana);
       });
       return linha;
     });
-  }, [lancamentos, selecionadas, semanas, unidades]);
+  }, [lancamentos, series, semanas]);
 
   return (
     <div className="max-w-5xl">
       <div className="mb-6">
         <p className="text-xs uppercase tracking-wider text-muted mb-1">Operação</p>
         <h1 className="font-display text-2xl font-semibold text-ink">Acompanhamento semanal</h1>
-        <p className="text-sm text-muted mt-1">Valor pago por semana — últimas {semanas} semanas</p>
+        <p className="text-sm text-muted mt-1">Valor pago por semana — últimas {semanas} semanas · {rotuloFiltroLinha(linhaFiltro, detalharLinha)}</p>
       </div>
 
       <div className="card p-4 mb-5 flex flex-wrap items-center gap-4">
@@ -131,13 +130,12 @@ function Conteudo() {
               <YAxis tickFormatter={(v) => formatarCompacto(v)} tick={{ fontSize: 12, fill: "#6B6D76" }} width={50} />
               <Tooltip formatter={(v) => `R$ ${formatarMoedaSemSimbolo(v)}`} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              {selecionadas.map((unidadeId, i) => {
-                const unidade = unidades.find((u) => u.id === unidadeId);
+              {series.map((s, i) => {
                 return (
                   <Line
-                    key={unidadeId}
+                    key={s.chave}
                     type="monotone"
-                    dataKey={unidade?.nome || unidadeId}
+                    dataKey={s.nome}
                     stroke={PALETA[i % PALETA.length]}
                     strokeWidth={2}
                     dot={{ r: 2.5 }}

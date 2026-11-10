@@ -6,6 +6,7 @@ import AppShell from "../../components/AppShell";
 import Modal from "../../components/Modal";
 import { supabase, buscarTudo } from "../../lib/supabaseClient";
 import { useSessao } from "../../lib/SessaoContext";
+import { montarSeries, somarSerie, rotuloFiltroLinha } from "../../lib/seriesAcompanhamento";
 import { formatarCompacto, formatarMoedaSemSimbolo } from "../../lib/formato";
 
 const PALETA = ["#2670B5", "#3F8A5C", "#9C5A34", "#7C818C", "#9B7BC9", "#D97AA0", "#C9A227", "#0E5A56"];
@@ -73,7 +74,7 @@ function gerarBaldes(modo) {
 }
 
 function Conteudo() {
-  const { unidades } = useSessao();
+  const { unidades, linhaFiltro, detalharLinha } = useSessao();
   const [modo, setModo] = useState("semanal");
   const [selecionadas, setSelecionadas] = useState([]);
   const [popupUnidades, setPopupUnidades] = useState(false);
@@ -90,29 +91,27 @@ function Conteudo() {
     setCarregando(true);
     // fase 60: o banco já devolve a soma por unidade + dia
     buscarTudo(() =>
-      supabase.rpc("valor_pago_por_dia", { unidade_ids: selecionadas, data_inicio: baldes[0].inicioStr })
+      supabase.rpc("valor_pago_por_dia", { unidade_ids: selecionadas, data_inicio: baldes[0].inicioStr, linha_param: linhaFiltro || null })
     )
       .then((data) => setLancamentos(data))
       .finally(() => setCarregando(false));
-  }, [selecionadas, modo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selecionadas, modo, linhaFiltro]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function alternarUnidade(id) {
     setSelecionadas((atual) => (atual.includes(id) ? atual.filter((u) => u !== id) : [...atual, id]));
   }
 
+  const series = useMemo(() => montarSeries(selecionadas, unidades, !linhaFiltro && detalharLinha), [selecionadas, unidades, linhaFiltro, detalharLinha]);
+
   const dadosGrafico = useMemo(() => {
     return baldes.map((b) => {
       const linha = { rotulo: b.rotulo };
-      selecionadas.forEach((unidadeId) => {
-        const unidade = unidades.find((u) => u.id === unidadeId);
-        const total = lancamentos
-          .filter((l) => l.unidade_id === unidadeId && l.data >= b.inicioStr && l.data < b.fimStr)
-          .reduce((s, l) => s + Number(l.valor_pago), 0);
-        linha[unidade?.nome || unidadeId] = total;
+      series.forEach((s) => {
+        linha[s.nome] = somarSerie(lancamentos, s, (l) => l.data >= b.inicioStr && l.data < b.fimStr);
       });
       return linha;
     });
-  }, [baldes, lancamentos, selecionadas, unidades]);
+  }, [baldes, lancamentos, series]);
 
   return (
     <div className="max-w-5xl">
@@ -120,7 +119,7 @@ function Conteudo() {
         <div>
           <p className="text-xs uppercase tracking-wider text-muted mb-1">Operação</p>
           <h1 className="font-display text-2xl font-semibold text-ink">Acompanhamento</h1>
-          <p className="text-sm text-muted mt-1">Valor vendido — visão {MODOS.find((m) => m.id === modo)?.rotulo.toLowerCase()}</p>
+          <p className="text-sm text-muted mt-1">Valor vendido — visão {MODOS.find((m) => m.id === modo)?.rotulo.toLowerCase()} · {rotuloFiltroLinha(linhaFiltro, detalharLinha)}</p>
         </div>
         <button className="btn flex items-center gap-2" onClick={() => setPopupUnidades(true)}>
           <Store size={15} /> {selecionadas.length} unidade(s)
@@ -159,11 +158,10 @@ function Conteudo() {
               <YAxis tickFormatter={(v) => formatarCompacto(v)} tick={{ fontSize: 12, fill: "#6B6D76" }} width={50} />
               <Tooltip formatter={(v) => `R$ ${formatarMoedaSemSimbolo(v)}`} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              {selecionadas.map((unidadeId, i) => {
-                const unidade = unidades.find((u) => u.id === unidadeId);
-                const nome = unidade?.nome || unidadeId;
+              {series.map((s, i) => {
+                const nome = s.nome;
                 return (
-                  <Line key={unidadeId} type="monotone" dataKey={nome} stroke={PALETA[i % PALETA.length]} strokeWidth={2} dot={{ r: 2.5 }}>
+                  <Line key={s.chave} type="monotone" dataKey={nome} stroke={PALETA[i % PALETA.length]} strokeWidth={2} dot={{ r: 2.5 }}>
                     <LabelList dataKey={nome} position="top" formatter={(v) => (v ? formatarCompacto(v) : "")} fontSize={10} fill={PALETA[i % PALETA.length]} />
                   </Line>
                 );
