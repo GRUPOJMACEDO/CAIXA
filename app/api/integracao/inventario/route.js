@@ -7,10 +7,25 @@
 // Variáveis no Vercel do CAIXA: INVENTARIO_API_CHAVE (a senha da integração, você escolhe)
 // e SUPABASE_SERVICE_ROLE_KEY (a mesma já usada para criar usuários).
 import { NextResponse } from "next/server";
-import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
+import { createClient } from "@supabase/supabase-js";
 
+// 11/11/2026: SEM CACHE. O Next 14 / Vercel guardava a resposta do Supabase (Data Cache) e a rota
+// devolvia sempre os mesmos lançamentos (parados em 07/11). Agora cada chamada lê o banco de novo.
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
+export const revalidate = 0;
 export const maxDuration = 60;
+
+// cliente só desta rota, com fetch "no-store" (não mexe no lib/supabaseAdmin.js usado pelo resto do CAIXA)
+function supabaseSemCache() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey) throw new Error("SUPABASE_SERVICE_ROLE_KEY não configurada no Vercel do CAIXA.");
+  return createClient(url, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: (u, o = {}) => fetch(u, { ...o, cache: "no-store" }) }
+  });
+}
 
 const PAGINA = 1000;
 const dataOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
@@ -30,7 +45,7 @@ export async function GET(request) {
     return NextResponse.json({ erro: "Informe desde=AAAA-MM-DD (e, se quiser, ate=AAAA-MM-DD)." }, { status: 400 });
   }
   try {
-    const admin = supabaseAdmin();
+    const admin = supabaseSemCache();
     const [{ data: unidades, error: e1 }, { data: tipos, error: e2 }, { data: cats, error: e3 }] = await Promise.all([
       admin.from("unidades").select("id, nome, codigo"),
       admin.from("tipos_servico").select("id, nome, categoria_id"),
