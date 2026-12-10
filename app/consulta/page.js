@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Search, X, FileDown, Pencil, SearchX, Trash2, AlertTriangle, Ticket, Plus, StickyNote, Flag, ArrowUpDown } from "lucide-react";
+import { Search, X, FileDown, Pencil, SearchX, Trash2, AlertTriangle, Ticket, Plus, StickyNote, Flag, ArrowUpDown, Undo2 } from "lucide-react";
+import EstornoModal from "../../components/EstornoModal";
 import AppShell from "../../components/AppShell";
 import Modal from "../../components/Modal";
 import CurrencyInput from "../../components/CurrencyInput";
@@ -9,7 +10,7 @@ import FormasPagamentoModal from "../../components/FormasPagamentoModal";
 import { supabase } from "../../lib/supabaseClient";
 import { useSessao } from "../../lib/SessaoContext";
 import { hojeBrasil } from "../../lib/fusoHorario";
-import { podeAlterar, podeExcluirLancamento, podeLancarDataRetroativa, podeExportarConsulta, podeCorrigirOrcamentoCr, podeAlterarContasAReceber } from "../../lib/permissions";
+import { podeEstornar, podeAlterar, podeExcluirLancamento, podeLancarDataRetroativa, podeExportarConsulta, podeCorrigirOrcamentoCr, podeAlterarContasAReceber } from "../../lib/permissions";
 import { iconeCategoria } from "../../lib/iconesCategoria";
 import { formatarDataBR, formatarMoedaSemSimbolo } from "../../lib/formato";
 import { FORMAS_PAGAMENTO, BANDEIRAS, precisaParcelas as precisaParcelasFn, precisaBandeira as precisaBandeiraFn } from "../../lib/formasPagamento";
@@ -24,7 +25,7 @@ function gerarIdLinhaConsulta() {
 const TAMANHO_PAGINA = 200;
 
 const COLUNAS_LANCAMENTO =
-  "id, data, numero_os, valor_pago, orcamento_aprovado, forma_pagamento, parcelas, bandeira, formas_pagamento, observacoes, linha, unidade_id, categoria_id, tipo_servico_id, atendente_id, unidades(nome), categorias(nome), tipos_servico(nome), usuarios!atendente_id(nome_completo)";
+  "id, data, numero_os, valor_pago, orcamento_aprovado, forma_pagamento, parcelas, bandeira, formas_pagamento, observacoes, linha, unidade_id, categoria_id, tipo_servico_id, atendente_id, estorno_de, estorno_motivo, unidades(nome), categorias(nome), tipos_servico(nome), usuarios!atendente_id(nome_completo)";
 
 function Conteudo() {
   const { usuario, unidades, linhaFiltro } = useSessao();
@@ -76,6 +77,8 @@ function Conteudo() {
   const isAdministradorConsulta = podeAlterarContasAReceber(usuario.cargo);
   const podeEditarData = podeLancarDataRetroativa(usuario.cargo);
   const podeExcluir = podeExcluirLancamento(usuario.cargo);
+  const podeFazerEstorno = podeEstornar(usuario.cargo);
+  const [estornando, setEstornando] = useState(null); // lançamento sendo estornado (fase 66)
   const podeExportar = podeExportarConsulta(usuario.cargo);
 
   useEffect(() => {
@@ -136,6 +139,7 @@ function Conteudo() {
     let queryOs = supabase
       .from("lancamentos")
       .select("numero_os")
+      .is("estorno_de", null) // fase 66: estorno não conta como OS repetida
       .in("unidade_id", unidadeId ? [unidadeId] : unidades.map((u) => u.id));
     queryOs = aplicarFiltros(queryOs, numeroOsEfetivo);
     const { data: dadosOs } = await queryOs;
@@ -640,7 +644,8 @@ function Conteudo() {
                 <tbody>
                   {resultadosExibidos.map((r) => {
                     const Icone = iconeCategoria(r.categorias?.nome);
-                    const duplicado = contagemOs[r.numero_os] > 1;
+                    const ehEstorno = !!r.estorno_de;
+                    const duplicado = !ehEstorno && contagemOs[r.numero_os] > 1;
                     // Uma OS pode ter vários lançamentos (pagamentos parciais) — o
                     // orçamento é o mesmo em todos eles, então mostrar o valor
                     // repetido em cada linha dá impressão de duplicidade. Aqui a
@@ -650,7 +655,9 @@ function Conteudo() {
                     const chaveGrupo = `${r.unidade_id}::${r.numero_os}::${r.tipo_servico_id}::${r.linha}`;
                     const jaMostrouOrcamento = orcamentosJaMostrados.has(chaveGrupo);
                     if (!jaMostrouOrcamento) orcamentosJaMostrados.add(chaveGrupo);
-                    const classeLinha = duplicado
+                    const classeLinha = ehEstorno
+                      ? "border-t border-line cursor-pointer bg-danger-soft/40 hover:bg-danger-soft/70"
+                      : duplicado
                       ? "border-t border-line cursor-pointer bg-[#FFF3B0]/60 hover:bg-[#FFF3B0]"
                       : "border-t border-line cursor-pointer hover:bg-canvas/60";
                     return (
@@ -676,7 +683,9 @@ function Conteudo() {
                   )}
                         </td>
                         <td className="p-3 text-right font-mono-num">
-                          {jaMostrouOrcamento ? (
+                          {ehEstorno ? (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-danger text-white" title={r.estorno_motivo || ""}>ESTORNO</span>
+                          ) : jaMostrouOrcamento ? (
                             <span className="text-muted text-xs italic" title={`Mesmo orçamento da OS ${r.numero_os}: R$ ${formatarMoedaSemSimbolo(r.orcamento_aprovado)}`}>
                               mesmo orçamento
                             </span>
@@ -684,7 +693,7 @@ function Conteudo() {
                             <>R$ {formatarMoedaSemSimbolo(r.orcamento_aprovado)}</>
                           )}
                         </td>
-                        <td className="p-3 text-right font-mono-num font-medium">R$ {formatarMoedaSemSimbolo(r.valor_pago)}</td>
+                        <td className={`p-3 text-right font-mono-num font-medium ${ehEstorno ? "text-danger" : ""}`}>R$ {formatarMoedaSemSimbolo(r.valor_pago)}</td>
                         <td className="p-3">
                           {r.forma_pagamento === "MÚLTIPLAS" ? (
                             <span
@@ -699,7 +708,16 @@ function Conteudo() {
                         </td>
                         <td className="p-3 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {podeEditar && (
+                            {podeFazerEstorno && !ehEstorno && Number(r.valor_pago) > 0 && (
+                              <button
+                                className="text-muted hover:text-danger transition"
+                                title="Estornar"
+                                onClick={(e) => { e.stopPropagation(); setEstornando(r); }}
+                              >
+                                <Undo2 size={14} />
+                              </button>
+                            )}
+                            {podeEditar && !ehEstorno && (
                               <button
                                 className="text-muted hover:text-gold transition"
                                 title="Alterar"
@@ -734,6 +752,17 @@ function Conteudo() {
             </div>
           )}
         </>
+      )}
+
+      {estornando && (
+        <EstornoModal
+          lancamento={estornando}
+          onFechar={() => setEstornando(null)}
+          onConcluido={() => {
+            setEstornando(null);
+            buscar({ preventDefault: () => {} });
+          }}
+        />
       )}
 
       {selecionado && (
@@ -777,6 +806,11 @@ function Conteudo() {
             </div>
           ) : !editando ? (
             <div className="space-y-4">
+              {selecionado.estorno_de && (
+                <div className="rounded-lg px-3 py-2 text-sm bg-danger-soft text-danger">
+                  <b>Lançamento de ESTORNO.</b> Motivo: {selecionado.estorno_motivo || "—"}. Para desfazer o estorno, exclua este lançamento.
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div><p className="text-xs text-muted">Data</p><p className="font-medium">{formatarDataBR(selecionado.data)}</p></div>
                 <div><p className="text-xs text-muted">Categoria</p><p className="font-medium">{selecionado.categorias?.nome || "—"}</p></div>
@@ -815,7 +849,12 @@ function Conteudo() {
                     <Trash2 size={14} /> Excluir
                   </button>
                 )}
-                {podeEditar && (
+                {podeFazerEstorno && !selecionado.estorno_de && Number(selecionado.valor_pago) > 0 && (
+                  <button className="btn flex items-center gap-1.5 text-danger border-danger/30 hover:bg-danger-soft" onClick={() => { setEstornando(selecionado); setSelecionado(null); }}>
+                    <Undo2 size={14} /> Estornar
+                  </button>
+                )}
+                {podeEditar && !selecionado.estorno_de && (
                   <button className="btn flex items-center gap-1.5" onClick={() => setEditando(true)}>
                     <Pencil size={14} /> Alterar
                   </button>

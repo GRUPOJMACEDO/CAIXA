@@ -37,6 +37,7 @@ import {
   Landmark,
   CreditCard,
   ChartPie,
+  Undo2,
 } from "lucide-react";
 import BotaoModoClaroEscuro from "./BotaoModoClaroEscuro";
 import BotaoOutubroRosa from "./BotaoOutubroRosa";
@@ -66,6 +67,7 @@ import {
   podeVerPendenciasQuitadas,
   podeAlterarContasAReceber,
   podeVerFinanceiro,
+  podeEstornar,
 } from "../lib/permissions";
 
 export const NAV_OPERACAO = [
@@ -82,6 +84,7 @@ export const NAV_OPERACAO = [
 export function navOperacaoExtra(cargo) {
   const itens = [];
   if (podeVerDuplicidades(cargo)) itens.push({ href: "/configuracoes/duplicidades", label: "Duplicidades", icon: Copy, descricao: "OS repetidas dentro da mesma unidade." });
+  if (podeEstornar(cargo)) itens.push({ href: "/relatorios/estornos", label: "Estornos", icon: Undo2, descricao: "Relatório dos estornos realizados." });
   return itens;
 }
 
@@ -150,6 +153,7 @@ const CORES_ITEM = {
   "/configuracoes/estatisticas": "#2E6B7A",
   "/configuracoes/auditoria-retroativos": "#B23B2E",
   "/configuracoes/duplicidades": "#C9752E",
+  "/relatorios/estornos": "#B23B2E",
   "/configuracoes/pendencias-quitadas": "#3F8A5C",
   "/configuracoes/itens-excluidos": "#2670B5",
   "/financeiro/taxas-cartao": "#2670B5",
@@ -243,7 +247,7 @@ function SecaoNav({ titulo, hrefHub, icone: Icone, corSecao, itens, pathname, re
 }
 
 function secaoDaRota(pathname) {
-  if (NAV_OPERACAO.some((i) => i.href === pathname) || pathname === "/operacao" || pathname === "/configuracoes/duplicidades") return "operacao";
+  if (NAV_OPERACAO.some((i) => i.href === pathname) || pathname === "/operacao" || pathname === "/configuracoes/duplicidades" || pathname === "/relatorios/estornos") return "operacao";
   if (NAV_DASHBOARD.some((i) => i.href === pathname)) return "dashboard";
   if (pathname.startsWith("/configuracoes")) return "configuracoes";
   if (pathname.startsWith("/financeiro")) return "financeiro";
